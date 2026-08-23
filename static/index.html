@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ResearchMate</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, Arial, sans-serif;
+      background: #f6f7fb;
+      color: #1f2937;
+    }
+    .container { max-width: 1050px; margin: 0 auto; padding: 32px 18px 60px; }
+    header { margin-bottom: 24px; }
+    h1 { margin: 0 0 8px; font-size: 34px; }
+    .subtitle { color: #6b7280; margin: 0; }
+    .card {
+      background: white;
+      border: 1px solid #e5e7eb;
+      border-radius: 16px;
+      padding: 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 4px 18px rgba(0,0,0,.04);
+    }
+    .upload {
+      border: 2px dashed #cbd5e1;
+      border-radius: 14px;
+      padding: 28px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .upload:hover { border-color: #64748b; }
+    input[type=file] { display: none; }
+    .button {
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 16px;
+      cursor: pointer;
+      background: #111827;
+      color: white;
+      font-weight: 600;
+    }
+    .button.secondary { background: #eef2ff; color: #3730a3; }
+    .button:disabled { opacity: .5; cursor: not-allowed; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+    textarea {
+      width: 100%;
+      min-height: 110px;
+      resize: vertical;
+      border: 1px solid #d1d5db;
+      border-radius: 12px;
+      padding: 14px;
+      font: inherit;
+      outline: none;
+    }
+    textarea:focus { border-color: #64748b; }
+    .answer {
+      white-space: pre-wrap;
+      line-height: 1.65;
+      color: #374151;
+    }
+    .source {
+      display: inline-block;
+      background: #f3f4f6;
+      padding: 6px 9px;
+      border-radius: 8px;
+      margin: 4px;
+      font-size: 13px;
+    }
+    .status { color: #6b7280; font-size: 14px; margin-top: 10px; }
+    .papers { margin: 8px 0 0; padding-left: 20px; color: #4b5563; }
+    .loading { opacity: .65; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>📚 ResearchMate</h1>
+    <p class="subtitle">Agentic research paper analysis powered by LangGraph, LangChain, RAG and Gemini.</p>
+  </header>
+
+  <section class="card">
+    <h2>Upload Research Papers</h2>
+    <label class="upload">
+      <input id="files" type="file" accept=".pdf" multiple>
+      <strong>Click to choose PDF papers</strong>
+      <div class="status">You can upload multiple papers for comparison.</div>
+    </label>
+    <div class="actions">
+      <button class="button" onclick="uploadPapers()">Upload & Index</button>
+    </div>
+    <div id="uploadStatus" class="status"></div>
+    <ul id="paperList" class="papers"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Ask ResearchMate</h2>
+    <textarea id="question" placeholder="Example: Compare the methodologies of the uploaded papers."></textarea>
+    <div class="actions">
+      <button class="button" onclick="ask()">Ask</button>
+      <button class="button secondary" onclick="preset('Summarize the uploaded papers')">Summarize</button>
+      <button class="button secondary" onclick="preset('Compare the uploaded papers')">Compare</button>
+      <button class="button secondary" onclick="preset('Identify possible research gaps in the uploaded papers')">Research Gaps</button>
+      <button class="button secondary" onclick="preset('Generate a 5-question quiz from the uploaded papers')">Quiz</button>
+    </div>
+  </section>
+
+  <section id="resultCard" class="card" style="display:none">
+    <h2>Answer</h2>
+    <div id="intent" class="status"></div>
+    <div id="answer" class="answer"></div>
+    <h3>Sources</h3>
+    <div id="sources"></div>
+  </section>
+</div>
+
+<script>
+async function refreshStatus() {
+  const res = await fetch('/api/status');
+  const data = await res.json();
+  const list = document.getElementById('paperList');
+  list.innerHTML = '';
+  data.papers.forEach(p => {
+    const li = document.createElement('li');
+    li.textContent = p;
+    list.appendChild(li);
+  });
+}
+
+async function uploadPapers() {
+  const input = document.getElementById('files');
+  const status = document.getElementById('uploadStatus');
+  if (!input.files.length) {
+    status.textContent = 'Please choose at least one PDF.';
+    return;
+  }
+
+  const form = new FormData();
+  for (const file of input.files) form.append('files', file);
+
+  status.textContent = 'Uploading and indexing...';
+  try {
+    const res = await fetch('/api/upload', { method: 'POST', body: form });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Upload failed');
+    status.textContent = `${data.files.length} paper(s) indexed into ${data.chunks} text chunks.`;
+    await refreshStatus();
+  } catch (err) {
+    status.textContent = 'Error: ' + err.message;
+  }
+}
+
+function preset(text) {
+  document.getElementById('question').value = text;
+  ask();
+}
+
+async function ask() {
+  const question = document.getElementById('question').value.trim();
+  if (!question) return;
+
+  const card = document.getElementById('resultCard');
+  const answer = document.getElementById('answer');
+  const sources = document.getElementById('sources');
+  const intent = document.getElementById('intent');
+
+  card.style.display = 'block';
+  answer.textContent = 'Thinking...';
+  sources.innerHTML = '';
+
+  try {
+    const res = await fetch('/api/ask', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({question})
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Request failed');
+
+    answer.textContent = data.answer;
+    intent.textContent = 'Agent route: ' + data.intent;
+
+    (data.sources || []).forEach(s => {
+      const span = document.createElement('span');
+      span.className = 'source';
+      span.textContent = `${s.source} — page ${s.page}`;
+      sources.appendChild(span);
+    });
+  } catch (err) {
+    answer.textContent = 'Error: ' + err.message;
+  }
+}
+
+refreshStatus();
+</script>
+</body>
+</html>

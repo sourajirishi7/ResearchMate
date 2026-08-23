@@ -1,0 +1,20 @@
+services:
+  - type: web
+    name: researchmate
+    runtime: python
+    region: oregon
+    build:
+      buildCommand: pip install --upgrade pip && pip install -r requirements.txt
+      pythonVersion: "3.12"
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheck:
+      path: /health
+      intervalSeconds: 30
+      timeoutSeconds: 10
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.6-flash
+      - key: EMBEDDING_MODEL
+        value: models/gemini-embedding-001
